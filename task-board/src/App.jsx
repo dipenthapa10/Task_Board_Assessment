@@ -2,187 +2,168 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 
-const columns = ["To Do", "In Progress", "In Review", "Done"];
+const columns = ["todo", "in_progress", "in_review", "done"];
+const columnNames = {
+  todo: "To Do",
+  in_progress: "In Progress",
+  in_review: "In Review",
+  done: "Done"
+};
 
 export default function App() {
   const [tasks, setTasks] = useState([]);
   const [newTask, setNewTask] = useState("");
-
   const [selectedTask, setSelectedTask] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [editText, setEditText] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  const [userId, setUserId] = useState(null);
-
-  // ---------------- INIT (AUTH + LOAD TASKS) ----------------
-  useEffect(() => {
-    const init = async () => {
-      const { data } = await supabase.auth.getSession();
-
-      let user = data.session?.user;
-
-      if (!user) {
-        const { data: anon } = await supabase.auth.signInAnonymously();
-        user = anon.user;
-      }
-
-      fetchTasks(user.id);
-    };
-
-    init();
-  }, []);
-
-  // ---------------- FETCH TASKS ----------------
-  const fetchTasks = async (uid) => {
+  // Fetch tasks
+  const fetchTasks = async () => {
     const { data, error } = await supabase
       .from("tasks")
       .select("*")
-    // .eq("user_id", uid);
+      .order("id", { ascending: false });
 
     if (error) {
-      console.log("FETCH ERROR:", error);
+      console.error("Error:", error);
     } else {
       setTasks(data || []);
     }
+    setLoading(false);
   };
 
-  // ---------------- ADD TASK ----------------
+  // Load tasks on start
+  useEffect(() => {
+    fetchTasks();
+  }, []);
+
+  // Add new task
   const addTask = async () => {
     if (!newTask.trim()) return;
 
-    const { data } = await supabase.auth.getUser();
-
-    const user = data.user;
-
-    const { error } = await supabase.from("tasks").insert([
-      {
-        title: newTask,
-        status: "To Do",
-        user_id: user.id,
-      },
-    ]);
-
-    if (error) console.log(error);
-
-    setNewTask("");
-    fetchTasks();
-  };
-
-  // ---------------- UPDATE TITLE ----------------
-  const updateTaskTitle = async (id, newTitle) => {
     const { error } = await supabase
       .from("tasks")
-      .update({ title: newTitle })
-      .eq("id", id);
+      .insert([{ title: newTask, status: "todo" }]);
 
-    if (error) console.log(error);
-
-    fetchTasks(userId);
+    if (error) {
+      alert("Error: " + error.message);
+    } else {
+      setNewTask("");
+      fetchTasks();
+    }
   };
 
-  // ---------------- DRAG & DROP ----------------
+  // Handle drag and drop
   const onDragEnd = async (result) => {
     if (!result.destination) return;
 
     const taskId = result.draggableId;
     const newStatus = result.destination.droppableId;
 
-    setTasks((prev) =>
-      prev.map((task) =>
-        task.id === taskId ? { ...task, status: newStatus } : task
-      )
-    );
+    // Update UI immediately
+    setTasks(tasks.map(task =>
+      task.id == taskId ? { ...task, status: newStatus } : task
+    ));
 
+    // Update database
     const { error } = await supabase
       .from("tasks")
       .update({ status: newStatus })
       .eq("id", taskId);
 
-    if (error) console.log(error);
-
-    fetchTasks(userId);
+    if (error) {
+      console.error("Update error:", error);
+      fetchTasks(); // Reload if error
+    }
   };
 
-  // ---------------- UI ----------------
+  // Delete task
+  const deleteTask = async (taskId) => {
+    if (!confirm("Delete this task?")) return;
+
+    const { error } = await supabase
+      .from("tasks")
+      .delete()
+      .eq("id", taskId);
+
+    if (!error) {
+      fetchTasks();
+      if (selectedTask?.id == taskId) setSelectedTask(null);
+    }
+  };
+
+  if (loading) {
+    return <div style={{ padding: "50px", textAlign: "center" }}>Loading board...</div>;
+  }
+
   return (
     <div>
-      {/* HEADER */}
-      <div className="header">Task Board</div>
-
-      {/* INPUT */}
-      <div className="input-container">
-        <input
-          value={newTask}
-          onChange={(e) => setNewTask(e.target.value)}
-          placeholder="Enter task..."
-        />
-        <button onClick={addTask}>Add Task</button>
+      {/* Header */}
+      <div className="header">
+        <h2>Task Board</h2>
       </div>
 
-      {/* BOARD */}
+      {/* Add Task Form */}
+      <div className="input-container">
+        <input
+          type="text"
+          value={newTask}
+          onChange={(e) => setNewTask(e.target.value)}
+          placeholder="Enter a new task..."
+          onKeyPress={(e) => e.key === "Enter" && addTask()}
+        />
+        <button onClick={addTask}>+ Add Task</button>
+      </div>
+
+      {/* Kanban Board */}
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="board">
           {columns.map((col) => (
-            <Droppable droppableId={col} key={col}>
-              {(provided) => (
+            <Droppable key={col} droppableId={col}>
+              {(provided, snapshot) => (
                 <div
-                  className="column"
+                  className={`column ${snapshot.isDraggingOver ? "dragging-over" : ""}`}
                   ref={provided.innerRef}
                   {...provided.droppableProps}
                 >
-                  <div className="column-header">{col}</div>
+                  <div className="column-header">
+                    <span>{columnNames[col]}</span>
+                    <span className="count">
+                      {tasks.filter(t => t.status === col).length}
+                    </span>
+                  </div>
 
                   {tasks
-                    .filter((task) => task.status === col)
+                    .filter(task => task.status === col)
                     .map((task, index) => (
-                      <Draggable
-                        key={task.id}
-                        draggableId={task.id}
-                        index={index}
-                      >
-                        {(provided) => (
+                      <Draggable key={task.id} draggableId={String(task.id)} index={index}>
+                        {(provided, snapshot) => (
                           <div
-                            className="task"
                             ref={provided.innerRef}
                             {...provided.draggableProps}
                             {...provided.dragHandleProps}
-                            onClick={() => {
-                              setSelectedTask(task);
-                              setEditingId(task.id);
-                              setEditText(task.title);
-                            }}
+                            className={`task ${snapshot.isDragging ? "dragging" : ""}`}
+                            onClick={() => setSelectedTask(task)}
                           >
-                            {editingId === task.id ? (
-                              <input
-                                autoFocus
-                                value={editText}
-                                onChange={(e) => setEditText(e.target.value)}
-                                onBlur={() => {
-                                  updateTaskTitle(task.id, editText);
-                                  setEditingId(null);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    updateTaskTitle(task.id, editText);
-                                    setEditingId(null);
-                                  }
-                                }}
-                                style={{
-                                  width: "100%",
-                                  border: "none",
-                                  outline: "none",
-                                  fontSize: "14px",
-                                }}
-                              />
-                            ) : (
-                              <div>{task.title}</div>
-                            )}
+                            <span>{task.title}</span>
+                            <button
+                              className="delete-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteTask(task.id);
+                              }}
+                            >
+                              ✕
+                            </button>
                           </div>
                         )}
                       </Draggable>
                     ))}
 
                   {provided.placeholder}
+
+                  {tasks.filter(t => t.status === col).length === 0 && (
+                    <div className="empty-state">Drop tasks here</div>
+                  )}
                 </div>
               )}
             </Droppable>
@@ -190,24 +171,14 @@ export default function App() {
         </div>
       </DragDropContext>
 
-      {/* MODAL */}
+      {/* Task Detail Modal */}
       {selectedTask && (
-        <div
-          className="modal-overlay"
-          onClick={() => setSelectedTask(null)}
-        >
-          <div
-            className="modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2>{selectedTask.title}</h2>
-            <p style={{ color: "#666" }}>
-              Task details go here (comments, description, etc.)
-            </p>
-
-            <button onClick={() => setSelectedTask(null)}>
-              Close
-            </button>
+        <div className="modal-overlay" onClick={() => setSelectedTask(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>{selectedTask.title}</h3>
+            <p>Status: {columnNames[selectedTask.status]}</p>
+            <p>Created: {new Date(selectedTask.created_at).toLocaleString()}</p>
+            <button onClick={() => setSelectedTask(null)}>Close</button>
           </div>
         </div>
       )}
