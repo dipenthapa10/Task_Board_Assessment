@@ -151,12 +151,72 @@ body {
 
 /* Modal Styling */
 .modal-overlay {
-  background: rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(2px);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.4);
+  /* Slightly darker for better focus */
+  backdrop-filter: blur(4px);
+  /* Increased blur for modern feel */
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  /* Ensure it sits on top of everything */
 }
 
 .modal {
+  background: white;
+  padding: 24px;
+  width: 100%;
+  max-width: 400px;
   border-radius: 12px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
   border: 1px solid #eee;
+  /* Animation for a smooth entrance */
+  animation: modalAppear 0.2s ease-out;
+}
+
+@keyframes modalAppear {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal h3 {
+  margin-top: 0;
+  margin-bottom: 16px;
+  font-size: 18px;
+  color: #1a1a1a;
+}
+
+.modal p {
+  font-size: 14px;
+  color: #666;
+  margin: 8px 0;
+}
+
+.modal button {
+  margin-top: 20px;
+  width: 100%;
+  padding: 10px;
+  background: #f4f4f4;
+  color: #1a1a1a;
+  border: none;
+  border-radius: 8px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.modal button:hover {
+  background: #e9ecef;
 }
